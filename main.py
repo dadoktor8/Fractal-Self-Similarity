@@ -10,6 +10,8 @@ from sklearn.metrics import accuracy_score, roc_auc_score
 from sklearn.model_selection import train_test_split
 import os
 import glob
+import random
+import argparse
 from PIL import Image
 import time
 
@@ -17,13 +19,59 @@ from AIDetectionDataset import CustomAIDetectionDataset
 import FractalTrainer
 from Fractal_CNN import FractalCNN
 
+
+def set_seed(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+
+def find_latest_checkpoint(run_name):
+    """Return (checkpoint_path, start_epoch, best_acc) or (None, 0, 0.0)."""
+    # Primary: every-epoch rolling file saved by FractalTrainer
+    latest_path = f'latest_{run_name}.pth'
+    if os.path.exists(latest_path):
+        data = torch.load(latest_path, map_location='cpu')
+        if isinstance(data, dict) and 'state_dict' in data:
+            epoch    = data['epoch']
+            best_acc = data['best_val_acc']
+            print(f"Found latest checkpoint: {latest_path}  (epoch {epoch}, best {best_acc*100:.2f}%)")
+            return latest_path, epoch, best_acc
+
+    # Fallback: periodic milestone checkpoints (every 5 epochs)
+    import re
+    candidates = glob.glob(f'checkpoint_{run_name}_epoch*.pth')
+    if not candidates:
+        return None, 0, 0.0
+
+    best_ckpt, best_epoch = None, 0
+    for path in candidates:
+        m = re.search(r'epoch(\d+)_', path)
+        if m and int(m.group(1)) > best_epoch:
+            best_epoch = int(m.group(1))
+            best_ckpt  = path
+
+    # Get best_acc from the CSV log
+    import csv as _csv
+    best_acc = 0.0
+    log_file = f'training_log_{run_name}.csv'
+    if os.path.exists(log_file):
+        with open(log_file, newline='') as f:
+            for row in _csv.DictReader(f):
+                v = float(row.get('best_val_accuracy', 0))
+                if v > best_acc:
+                    best_acc = v
+
+    return best_ckpt, best_epoch, best_acc
+
 # Dataset paths
-TRAIN_PATH = r"D:\Projects\Generalizable AI-Generated Image Detection Based on Fractal Self-Similarity in the Spectrum\FractalCNN-ImageDetection\archive\Dataset\Train"
-TEST_PATH = r"D:\Projects\Generalizable AI-Generated Image Detection Based on Fractal Self-Similarity in the Spectrum\FractalCNN-ImageDetection\archive\Dataset\Test"
-VALIDATION_PATH = r"D:\Projects\Generalizable AI-Generated Image Detection Based on Fractal Self-Similarity in the Spectrum\FractalCNN-ImageDetection\archive\Dataset\Validation"
+TRAIN_PATH = r"D:\Generalizable AI-Generated Image Detection Based on Fractal Self-Similarity in the Spectrum\Dataset\Train"
+TEST_PATH = r"D:\Generalizable AI-Generated Image Detection Based on Fractal Self-Similarity in the Spectrum\Dataset\Test"
+VALIDATION_PATH = r"D:\Generalizable AI-Generated Image Detection Based on Fractal Self-Similarity in the Spectrum\Dataset\Validation"
 
 # Dataset class (fixed naming)
-def load_dataset_from_path(dataset_path, max_images_per_class=None):
+'''def load_dataset_from_path(dataset_path, max_images_per_class=None):
     """Load dataset from a specific path"""
     print(f"📂 Loading from: {dataset_path}")
     
@@ -152,7 +200,7 @@ def load_dataset_from_path(dataset_path, max_images_per_class=None):
     
     print(f"   ✅ Loaded {len(real_images)} real, {len(fake_images)} fake")
     return real_images, fake_images
-
+'''
 def check_all_datasets():
     """Check all three dataset folders"""
     print("📋 Checking All Dataset Folders")
@@ -210,7 +258,7 @@ def check_train_dataset():
         print(f"   ❌ Missing Real/Fake folders")
         return False
 
-def get_file_lists_and_split(dataset_path, max_total_images=3000):
+def get_file_lists_and_split(dataset_path, max_total_images=300000):
     """Get file paths and split them BEFORE loading images"""
     print(f"📂 Analyzing dataset structure: {dataset_path}")
     print(f"🎯 Limiting to {max_total_images} total images")
@@ -260,7 +308,7 @@ def get_file_lists_and_split(dataset_path, max_total_images=3000):
     
     return splits
 
-def load_images_from_file_list(file_list, split_name):
+'''def load_images_from_file_list(file_list, split_name):
     """Load images from a list of file paths (memory efficient)"""
     print(f"🔄 Loading {split_name} images: {len(file_list)} files...")
     
@@ -293,165 +341,120 @@ def load_images_from_file_list(file_list, split_name):
     
     print(f"   ✅ Loaded {len(images)} {split_name} images")
     return images
-
-def train_fractal_cnn():
-    """Main training function - using ONLY Train folder, split for everything"""
-    print("🚀 FRACTAL-CNN TRAINING (Using Train folder for everything)")
+    '''
+def train_fractal_cnn(seed=42):
+    """Main training function - Optimized for 24GB RAM using Lazy Loading"""
+    set_seed(seed)
+    print("🚀 FRACTAL-CNN TRAINING (Memory Optimized)")
+    print(f"   Seed: {seed}")
     print("=" * 50)
     
-    # Check train dataset
+    # --- Step 1: Analyze and split file paths (This is fast and RAM-safe) ---
     if not check_train_dataset():
         print("❌ Dataset check failed!")
         return
     
-    print("\n🔄 Step 1: Analyzing and splitting file paths...")
-    # Get file paths and split them (no loading yet)
-    file_splits = get_file_lists_and_split(TRAIN_PATH, max_total_images=3000)
+    file_splits = get_file_lists_and_split(TRAIN_PATH, max_total_images=300000)
     
     if not file_splits:
         print("❌ Failed to split files!")
         return
     
-    print("\n❓ This will use your Train folder for train/val/test. Continue? (y/n): ", end="")
-    response = input().strip().lower()
-    
-    if response != 'y':
+    print(f"\n❓ Proceed with {sum(len(v['real']) + len(v['fake']) for v in file_splits.values())} images? (y/n): ", end="")
+    if input().strip().lower() != 'y':
         print("Training cancelled.")
         return
+
+    # --- Step 2: Initialize Datasets using PATHS ---
+    # We no longer call 'load_images_from_file_list' here.
+    print("\n🔄 Initializing PyTorch datasets (Lazy Loading)...")
     
-    print("\n🔄 Step 2: Loading training images...")
-    # Load training images
-    real_train = load_images_from_file_list(file_splits['train']['real'], 'real_train')
-    fake_train = load_images_from_file_list(file_splits['train']['fake'], 'fake_train')
+    train_dataset = CustomAIDetectionDataset(
+        real_paths=file_splits['train']['real'], 
+        fake_paths=file_splits['train']['fake']
+    )
+    val_dataset = CustomAIDetectionDataset(
+        real_paths=file_splits['val']['real'], 
+        fake_paths=file_splits['val']['fake']
+    )
+    test_dataset = CustomAIDetectionDataset(
+        real_paths=file_splits['test']['real'], 
+        fake_paths=file_splits['test']['fake']
+    )
     
-    print("\n🔄 Step 3: Loading validation images...")
-    # Load validation images (from same Train folder)
-    real_val = load_images_from_file_list(file_splits['val']['real'], 'real_val')
-    fake_val = load_images_from_file_list(file_splits['val']['fake'], 'fake_val')
-    
-    print("\n🔄 Step 4: Loading test images...")
-    # Load test images (from same Train folder)
-    real_test = load_images_from_file_list(file_splits['test']['real'], 'real_test')
-    fake_test = load_images_from_file_list(file_splits['test']['fake'], 'fake_test')
-    
-    print(f"\n📊 Final Dataset Summary (all from Train folder):")
-    print(f"   Train: {len(real_train)} real + {len(fake_train)} fake = {len(real_train) + len(fake_train)}")
-    print(f"   Val: {len(real_val)} real + {len(fake_val)} fake = {len(real_val) + len(fake_val)}")
-    print(f"   Test: {len(real_test)} real + {len(fake_test)} fake = {len(real_test) + len(fake_test)}")
-    
-    total_images = len(real_train) + len(fake_train) + len(real_val) + len(fake_val) + len(real_test) + len(fake_test)
-    print(f"   🎯 TOTAL: {total_images} images from Train folder!")
-    
-    # Create datasets
-    print(f"\n🔄 Step 5: Creating PyTorch datasets...")
-    train_dataset = CustomAIDetectionDataset(real_train, fake_train)
-    val_dataset = CustomAIDetectionDataset(real_val, fake_val)
-    test_dataset = CustomAIDetectionDataset(real_test, fake_test)
-    
-    # Create data loaders
-    batch_size = 16 if torch.cuda.is_available() else 8
-    num_workers = 4 if torch.cuda.is_available() else 2
-    
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, 
-                             num_workers=num_workers, pin_memory=True)
-    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, 
-                           num_workers=num_workers, pin_memory=True)
-    test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False, 
-                            num_workers=num_workers, pin_memory=True)
-    
-    print(f"\n🔧 Training Configuration:")
-    print(f"   Batch size: {batch_size}")
-    print(f"   Train batches: {len(train_loader)}")
-    print(f"   Val batches: {len(val_loader)}")
-    print(f"   Test batches: {len(test_loader)}")
-    
-    # Estimate time based on dataset size
-    if total_images < 10000:
-        time_est = "2-6 hours"
-        epochs = 25
-        lr = 0.0001
-    elif total_images < 50000:
-        time_est = "6-15 hours"
-        epochs = 35
-        lr = 0.00005
-    else:
-        time_est = "15-48 hours"
-        epochs = 50
-        lr = 0.00005
-    
-    print(f"   Estimated time: {time_est}")
-    print(f"   Epochs: {epochs}")
-    
-    # Initialize model
-    print(f"\n🧠 Initializing FractalCNN...")
-    model = FractalCNN(num_fractal_levels=3, hidden_channels=32, num_classes=2)
-    
+    # --- Step 3: Create Data Loaders ---
+    # num_workers=0 avoids shared memory errors on Windows.
+    # pin_memory=False since it only helps when num_workers > 0.
+    batch_size = 8 if torch.cuda.is_available() else 4
+
+    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True,
+                              num_workers=0, pin_memory=False)
+    val_loader   = DataLoader(val_dataset,   batch_size=batch_size, shuffle=False,
+                              num_workers=0, pin_memory=False)
+    test_loader  = DataLoader(test_dataset,  batch_size=batch_size, shuffle=False,
+                              num_workers=0, pin_memory=False)
+
+    # --- Step 4: Training Setup ---
+    epochs = 50
+    lr = 0.00005
+
+    print(f"\nInitializing Model & Trainer...")
+    model = FractalCNN(num_fractal_levels=3, hidden_channels=32, num_classes=2,
+                       denoiser_type='dncnn', freeze_denoiser=False)
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
-    trainer = FractalTrainer.FractalTrainer(model, device=device, lr=lr)
-    
-    print(f"   Device: {device}")
-    print(f"   Parameters: {sum(p.numel() for p in model.parameters()):,}")
-    print(f"   Learning rate: {lr}")
-    
-    # Train
-    print(f"\n🎯 Starting training on {total_images} images...")
-    print(f"   💡 All data from Train folder, split 70/15/15")
-    
-    start_time = time.time()
-    
-    try:
-        best_accuracy = trainer.train(train_loader, val_loader, num_epochs=epochs)
-    except KeyboardInterrupt:
-        print("\n⚠️ Training interrupted by user!")
-        best_accuracy = 0.0
-    
-    training_time = time.time() - start_time
-    
-    # Test if training completed
-    if best_accuracy > 0:
-        print(f"\n🧪 Final testing on {len(real_test) + len(fake_test)} test images...")
-        test_loss, test_accuracy = trainer.validate(test_loader)
+
+    # --- Auto-resume from latest checkpoint for this seed ---
+    run_name = f'seed{seed}'
+    resume_path, start_epoch, initial_best_acc = find_latest_checkpoint(run_name)
+
+    if resume_path:
+        data = torch.load(resume_path, map_location=device)
+        # latest_*.pth saves {'state_dict':..., 'epoch':..., 'best_val_acc':...}
+        # milestone checkpoints save a bare OrderedDict (also a dict, so check the key)
+        state_dict = data['state_dict'] if 'state_dict' in data else data
+        model.load_state_dict(state_dict)
+        print(f"Resuming from {resume_path} — continuing from epoch {start_epoch + 1}, best so far: {initial_best_acc*100:.2f}%")
     else:
-        test_accuracy = 0.0
-    
-    # Results
-    print(f"\n🎉 TRAINING COMPLETE!")
-    print("=" * 60)
-    print(f"   Training Time: {training_time/3600:.2f} hours")
-    print(f"   Dataset: Train folder only ({total_images} images)")
-    print(f"   Split: 70% train, 15% val, 15% test")
-    
+        print("No checkpoint found — starting fresh.")
+
+    trainer = FractalTrainer.FractalTrainer(model, device=device, lr=lr)
+
+    # --- Step 5: Start Training ---
+    log_file = f'training_log_{run_name}.csv'
+    start_time = time.time()
+    try:
+        best_accuracy = trainer.train(train_loader, val_loader,
+                                      num_epochs=epochs - start_epoch,
+                                      log_file=log_file,
+                                      start_epoch=start_epoch,
+                                      initial_best_acc=initial_best_acc,
+                                      run_name=run_name)
+    except KeyboardInterrupt:
+        print("\n⚠️ Training interrupted!")
+        best_accuracy = 0.0
+
+    training_time = time.time() - start_time
+
+    # Final Testing
     if best_accuracy > 0:
-        print(f"   Best Val Accuracy: {best_accuracy:.4f} ({best_accuracy*100:.2f}%)")
-        print(f"   Test Accuracy: {test_accuracy:.4f} ({test_accuracy*100:.2f}%)")
-        
-        # Save model
-        model_name = f"fractal_cnn_{total_images}imgs_{best_accuracy:.4f}.pth"
+        test_loss, test_accuracy = trainer.validate(test_loader)
+        print(f"\n🎉 COMPLETE! Test Accuracy: {test_accuracy*100:.2f}%")
+
+        # best_model_{run_name}.pth is already saved by the trainer on every new best;
+        # this final save is just a clearly-named copy for reference.
+        model_name = f"fractal_cnn_{run_name}_final_{best_accuracy:.4f}.pth"
         torch.save(model.state_dict(), model_name)
-        print(f"   Model saved: {model_name}")
-        
-        # Performance assessment
-        if test_accuracy > 0.85:
-            print(f"   🔥 AMAZING! Research-quality results!")
-        elif test_accuracy > 0.75:
-            print(f"   🎯 EXCELLENT! Major improvement from 62.5% baseline!")
-        elif test_accuracy > 0.65:
-            print(f"   📈 Good! Better than your 62.5% baseline!")
-        else:
-            print(f"   📊 Results obtained - room for improvement!")
-        
-        try:
-            trainer.plot_training_history()
-        except:
-            print("   (Plotting skipped)")
-    
-    print(f"\n✅ DONE! Used only Train folder for everything! 🎯")
-    return model, trainer, test_accuracy if best_accuracy > 0 else None
+
+    return model, trainer
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description='FractalCNN Training')
+    parser.add_argument('--seed', type=int, default=42,
+                        help='Random seed (default: 42). Use 0, 1, 2 for 3-seed re-runs.')
+    args = parser.parse_args()
+
     print("🔥 FractalCNN Training Script")
-    print("Make sure FractalCNN and FractalTrainer classes are imported!")
+    print(f"   Seed: {args.seed}")
     print()
-    
-    # Run training
-    train_fractal_cnn()
+
+    train_fractal_cnn(seed=args.seed)

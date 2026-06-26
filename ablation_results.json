@@ -1,0 +1,38 @@
+{
+  "FractalCNN_L2": {
+    "levels": 2,
+    "hidden_ch": 32,
+    "parameters": 55138,
+    "best_val_acc": 73.68,
+    "test_acc": 74.62,
+    "train_time_h": 7.57,
+    "checkpoint": "best_fractal_level2_model.pth"
+  },
+  "FractalCNN_L3": {
+    "levels": 3,
+    "hidden_ch": 32,
+    "parameters": 77730,
+    "best_val_acc": 74.24,
+    "test_acc": 74.62,
+    "train_time_h": 3.28,
+    "checkpoint": "best_fractal_level3_model.pth"
+  },
+  "FractalCNN_L4": {
+    "levels": 4,
+    "hidden_ch": 32,
+    "parameters": 100322,
+    "best_val_acc": 73.12,
+    "test_acc": 73.38,
+    "train_time_h": 2.07,
+    "checkpoint": "best_fractal_level4_model.pth"
+  },
+  "FractalCNN_L5": {
+    "levels": 5,
+    "hidden_ch": 32,
+    "parameters": 122914,
+    "best_val_acc": 73.65,
+    "test_acc": 74.22,
+    "train_time_h": 4.29,
+    "checkpoint": "best_fractal_level5_model.pth"
+  }
+}

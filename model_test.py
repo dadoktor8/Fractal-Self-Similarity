@@ -47,9 +47,9 @@ def test_image(model_path, image_path):
 
 
 if __name__ == "__main__":
-    MODEL_FILE = r"D:\Projects\Generalizable AI-Generated Image Detection Based on Fractal Self-Similarity in the Spectrum\FractalCNN-ImageDetection\fractal_cnn_finetuned_0.6722.pth"
+    MODEL_FILE = r"D:\Projects\Generalizable AI-Generated Image Detection Based on Fractal Self-Similarity in the Spectrum\FractalCNN-ImageDetection\fractal_cnn_80000imgs_0.7432.pth"
     
-    TEST_IMAGE = r"D:\Projects\Generalizable AI-Generated Image Detection Based on Fractal Self-Similarity in the Spectrum\FractalCNN-ImageDetection\test-image4.png"
+    TEST_IMAGE = r"D:\Projects\Generalizable AI-Generated Image Detection Based on Fractal Self-Similarity in the Spectrum\FractalCNN-ImageDetection\test-image2.jpeg"
     
     try:
         result = test_image(MODEL_FILE,TEST_IMAGE)

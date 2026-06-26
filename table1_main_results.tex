@@ -1,0 +1,15 @@
+
+\begin{table*}[t]
+\centering
+\caption{Comparison of Noise Residual Extraction Methods on 80,000-Image Dataset}
+\label{tab:main_results}
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Method} & \textbf{Val Acc (\%)} & \textbf{Test Acc (\%)} & \textbf{Train Time (h)} & \textbf{GPU-Native} & \textbf{Differentiable} & \textbf{Parameters} \\
+\midrule
+\textbf{Avg Pool (Ours)} & \textbf{74.32} & \textbf{73.54} & 3.24 & \checkmark & \checkmark & 77,730 \\
+Median Blur (Paper) & 71.19 & 70.75 & 2.94 & \texttimes & \texttimes & 77,730 \\
+Gaussian Blur & --- & --- & --- & \checkmark & \checkmark & 77,730 \\
+\bottomrule
+\end{tabular}
+\end{table*}

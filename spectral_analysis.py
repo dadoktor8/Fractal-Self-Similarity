@@ -4,6 +4,7 @@ import torch
 import torch.nn.functional as F 
 from scipy import ndimage
 import matplotlib.pyplot as plt 
+from PIL import Image
 
 class SpectralAnalyzer:
     def __init__(self, kernel_size = 7):
@@ -73,7 +74,9 @@ class SpectralAnalyzer:
         
         
 def test_spectral_analysis():
-    test_image = np.random.rand(224,224) * 255
+    #test_image = np.random.rand(224,224) * 255
+    test_image_pil = Image.open("test-image-real.jpg")
+    test_image = np.array(test_image_pil)
     analyzer = SpectralAnalyzer()
     
     noise_residual = analyzer.extract_noise_residual(test_image)

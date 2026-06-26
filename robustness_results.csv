@@ -1,0 +1,6 @@
+corruption,accuracy_pct,drop_vs_baseline_pct
+None (baseline),96.78,0.00
+JPEG Q90,94.33,-2.45
+JPEG Q70,81.25,-15.54
+JPEG Q50,77.69,-19.09
+2× Downsample,67.81,-28.98
